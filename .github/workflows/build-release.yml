@@ -1,0 +1,87 @@
+name: H2 SD and USB build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Read SDK commit
+        id: sdk
+        shell: pwsh
+        run: |
+          $h2Revision = git rev-parse HEAD:sdk
+          if ($LASTEXITCODE -ne 0 -or $h2Revision -notmatch '^[a-f0-9]{40}$') { throw 'Invalid SDK gitlink.' }
+          "revision=$h2Revision" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: HelloClyde/BBKH2-bda-sdk
+          ref: ${{ steps.sdk.outputs.revision }}
+          path: sdk
+          ssh-key: ${{ secrets.H2_SDK_READ_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Build and check the SD install archive
+        shell: pwsh
+        run: |
+          $h2Toolchain = ./sdk/scripts/setup-toolchain.ps1
+          python -B build.py --toolchain "$h2Toolchain"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $h2Release = @()
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $h2Release = @('--release-tag', $env:GITHUB_REF_NAME) }
+          python -B build_sd.py --toolchain "$h2Toolchain" @h2Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: h2-sd-install
+          path: |
+            dist/BBKH2-SD-USB.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: h2-sd-install
+          path: dist
+      - name: Publish the SD archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $h2Tag = $env:GITHUB_REF_NAME
+          if ($h2Tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid release tag.' }
+          $h2Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath 'dist/BBKH2-SD-USB.zip').Hash.ToLowerInvariant()
+          $h2Checksum = (Get-Content -LiteralPath 'dist/SHA256SUMS.txt' -Raw).Trim()
+          if ($h2Checksum -ne "$h2Hash  BBKH2-SD-USB.zip") { throw 'Archive SHA-256 mismatch.' }
+          gh release create $h2Tag dist/BBKH2-SD-USB.zip dist/SHA256SUMS.txt --verify-tag --prerelease --title "H2 SD application installer and USB $h2Tag" --notes-file "docs/releases/$h2Tag.md"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

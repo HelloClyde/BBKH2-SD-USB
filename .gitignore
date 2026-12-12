@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.toolchain/
+dist/
+*.[bB][dD][aA]
+*.bin
+*.elf
+*.o
+*.img
+*.nand
+*.upd
+*.pcap*
+*.etl
+*.log

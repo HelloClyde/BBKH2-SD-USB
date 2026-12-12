@@ -1,0 +1,12 @@
+BBK H2 SD Application Installer and Three-drive USB
+Copyright 2026 HelloClyde and contributors
+
+The installer, runtime patch implementation, and build scripts are licensed
+under Apache License 2.0. The H2 SDK submodule retains its own notices.
+
+The project uses fingerprints from the BBK H2 V3.20 recovery images and
+calls built-in firmware services. The originals stay on the user's device
+or in their local test input. BBK and related names belong to their owners.
+
+The USB icon artwork was generated with GPT Image. The two included raster
+frames use the H2 SDK's name layout with text rendered from a system font.
